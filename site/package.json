@@ -1,0 +1,12 @@
+{
+  "name": "lidkeep-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Landing page and stats API for lidkeep",
+  "main": "worker.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}

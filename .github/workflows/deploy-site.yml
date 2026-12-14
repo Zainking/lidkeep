@@ -1,10 +1,12 @@
 name: Deploy site
 
 # Builds the landing page from a single source (build.mjs reads the repo's
-# README and assets) and publishes it to Cloudflare Pages.
+# README and assets) and deploys it as a Cloudflare Worker.
 #
-# Every version string, command and link on the site is derived from the repo,
-# so the site cannot drift from the documentation.
+# Worker rather than Pages: `wrangler pages deploy` uploads static assets only
+# and silently ignores a functions/ folder, so /api/stats fell through to the
+# HTML and the view counter never appeared. A Worker with an assets binding
+# serves both from one deploy with no build-order games.
 
 on:
   push:
@@ -38,9 +40,10 @@ jobs:
       - name: Build
         run: node site/build.mjs
 
-      - name: Deploy to Cloudflare Pages
+      - name: Deploy Worker
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site/dist --project-name=lidkeep --branch=main
+          workingDirectory: site
+          command: deploy

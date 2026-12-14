@@ -13,3 +13,7 @@ site/dist/
 # 本地测试产物
 *.log
 lidkeep-test.log
+
+# wrangler 意外产物
+_worker.bundle
+.wrangler/

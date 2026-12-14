@@ -5,7 +5,7 @@
 // site cannot drift from the docs. Change the version in bin/lidkeep or the
 // install command in README.md and the next deploy picks it up.
 
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, cpSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -64,14 +64,6 @@ writeFileSync(join(dist, 'index.html'), html);
 for (const f of ['social-preview.png']) {
   const src = join(root, 'assets', f);
   if (existsSync(src)) copyFileSync(src, join(dist, f));
-}
-
-// ── 6. Pages Functions ─────────────────────────────────────────────────────
-// Cloudflare Pages picks up a `functions/` directory sitting next to the
-// assets root, so it has to be copied into dist as well.
-const fnSrc = join(here, 'functions');
-if (existsSync(fnSrc)) {
-  cpSync(fnSrc, join(dist, 'functions'), { recursive: true });
 }
 
 console.log(`built site/dist — v${version}, floor ${floor}%, interval ${interval}s`);
