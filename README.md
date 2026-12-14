@@ -6,8 +6,9 @@
 [![Chip](https://img.shields.io/badge/Apple%20Silicon-arm64-blue)](https://support.apple.com/en-us/HT211814)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)](#compatibility)
+[![Website](https://img.shields.io/badge/website-lidkeep.wangziyi.site-3fb950)](https://lidkeep.wangziyi.site)
 
-**Languages:** English · **[简体中文 →](README.zh-CN.md)**
+**Languages:** English · **[简体中文 →](README.zh-CN.md)** · **[Website →](https://lidkeep.wangziyi.site)**
 
 ---
 

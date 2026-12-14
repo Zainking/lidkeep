@@ -2,12 +2,13 @@
 
 **合盖不休眠，但只在插电时。** 让 Claude Code、Codex、Cursor Agent、CI 构建、模型训练在你合上 MacBook 盖子后继续跑，拔掉电源立刻恢复正常休眠。
 
-**Languages:** **[English →](README.md)** · 简体中文
-
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black)](https://www.apple.com/macos/)
 [![Chip](https://img.shields.io/badge/Apple%20Silicon-arm64-blue)](https://support.apple.com/en-us/HT211814)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)](#兼容性)
+[![Website](https://img.shields.io/badge/website-lidkeep.wangziyi.site-3fb950)](https://lidkeep.wangziyi.site)
+
+**Languages:** **[English →](README.md)** · 简体中文 · **[官网 →](https://lidkeep.wangziyi.site)**
 
 ---
 
