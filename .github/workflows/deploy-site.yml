@@ -1,0 +1,46 @@
+name: Deploy site
+
+# Builds the landing page from a single source (build.mjs reads the repo's
+# README and assets) and publishes it to Cloudflare Pages.
+#
+# Every version string, command and link on the site is derived from the repo,
+# so the site cannot drift from the documentation.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'README.md'
+      - 'README.zh-CN.md'
+      - 'bin/lidkeep'
+      - 'assets/**'
+      - '.github/workflows/deploy-site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build
+        run: node site/build.mjs
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site/dist --project-name=lidkeep --branch=main

@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lidkeep — 合盖不休眠，但只在插电时</title>
+<meta name="description" content="让 MacBook 合盖后继续跑 Claude Code、Codex、Cursor Agent。安全封装 pmset disablesleep，仅在插电时生效，拔电自动恢复。开源免费。">
+<meta name="theme-color" content="#080a0f">
+
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lidkeep.wangziyi.site/">
+<meta property="og:title" content="lidkeep — 合盖不休眠，但只在插电时">
+<meta property="og:description" content="让 MacBook 合盖后继续跑 AI Agent。插电生效，拔电即恢复。开源免费，零依赖。">
+<meta property="og:image" content="https://lidkeep.wangziyi.site/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230d1117'/><circle cx='50' cy='50' r='15' fill='%233fb950'/></svg>">
+
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{
+    --bg:#080a0f; --panel:#0d1117; --line:#21262d;
+    --fg:#e6edf3; --muted:#8b949e; --dim:#6e7681;
+    --green:#3fb950; --blue:#79c0ff; --red:#f85149;
+  }
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    line-height:1.65; overflow-x:hidden;
+  }
+  a{color:inherit;text-decoration:none}
+
+  .glow{position:fixed;border-radius:50%;filter:blur(120px);pointer-events:none;z-index:0}
+  .g1{width:680px;height:680px;left:-280px;top:-320px;background:radial-gradient(circle,#1f6feb,transparent 70%);opacity:.22}
+  .g2{width:760px;height:760px;right:-340px;top:340px;background:radial-gradient(circle,#2ea043,transparent 70%);opacity:.15}
+  .grid-bg{
+    position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:linear-gradient(to right,rgba(255,255,255,.026) 1px,transparent 1px),
+                     linear-gradient(to bottom,rgba(255,255,255,.026) 1px,transparent 1px);
+    background-size:56px 56px;
+    mask-image:radial-gradient(ellipse 90% 60% at 50% 0%,#000 30%,transparent 100%);
+  }
+
+  .wrap{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding:0 28px}
+
+  /* ── 顶栏 ── */
+  header{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:26px 0;font-size:15px;
+  }
+  .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.02em}
+  .logo i{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 12px rgba(63,185,80,.9);display:block}
+  .nav{display:flex;gap:26px;color:var(--muted)}
+  .nav a:hover{color:var(--fg)}
+  @media(max-width:640px){.nav{display:none}}
+
+  /* ── Hero ── */
+  .hero{padding:76px 0 0;text-align:center}
+  .pill{
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--muted);padding:7px 14px;border:1px solid var(--line);
+    border-radius:999px;background:rgba(255,255,255,.02);margin-bottom:28px;
+  }
+  h1{
+    font-size:clamp(52px,9vw,104px);font-weight:800;letter-spacing:-.05em;
+    line-height:.98;margin-bottom:22px;
+    background:linear-gradient(102deg,#fff 26%,#9ecbff 100%);
+    -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  }
+  .tag{
+    font-size:clamp(26px,4.4vw,44px);font-weight:700;letter-spacing:-.02em;
+    line-height:1.28;margin-bottom:22px;
+  }
+  .tag em{font-style:normal;color:var(--green)}
+  .lede{
+    font-size:clamp(16px,2.1vw,19px);color:var(--muted);
+    max-width:620px;margin:0 auto 34px;line-height:1.75;
+  }
+  .lede b{color:#c9d1d9;font-weight:600}
+
+  /* ── 安装框 ── */
+  .install{
+    max-width:600px;margin:0 auto;text-align:left;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.5);
+  }
+  .install-bar{
+    display:flex;align-items:center;gap:8px;padding:10px 14px;
+    background:#161b22;border-bottom:1px solid var(--line);
+    font-size:12.5px;color:var(--dim);font-family:"SF Mono",Menlo,monospace;
+  }
+  .d{width:10px;height:10px;border-radius:50%}
+  .d1{background:#ff5f57}.d2{background:#febc2e}.d3{background:#28c840}
+  .install-body{
+    padding:20px 18px;font-family:"SF Mono",Menlo,monospace;font-size:13.5px;
+    line-height:2;white-space:pre;overflow-x:auto;
+  }
+  .p{color:var(--green)}
+  .dim{color:var(--dim)}
+  .copy{
+    margin-left:auto;
+    background:rgba(255,255,255,.06);border:1px solid var(--line);
+    color:var(--muted);font-size:11.5px;padding:4px 10px;border-radius:6px;
+    cursor:pointer;font-family:-apple-system,sans-serif;transition:.15s;
+  }
+  .copy:hover{background:rgba(255,255,255,.12);color:var(--fg)}
+  .copy.ok{color:var(--green);border-color:rgba(63,185,80,.4)}
+
+  .cta{display:flex;gap:14px;justify-content:center;margin-top:30px;flex-wrap:wrap}
+  .btn{
+    display:inline-flex;align-items:center;gap:9px;
+    padding:13px 26px;border-radius:9px;font-weight:600;font-size:15px;
+    transition:.18s;border:1px solid transparent;
+  }
+  .btn-p{background:#238636;color:#fff}
+  .btn-p:hover{background:#2ea043;transform:translateY(-1px)}
+  .btn-s{border-color:var(--line);color:var(--fg);background:rgba(255,255,255,.02)}
+  .btn-s:hover{background:rgba(255,255,255,.06);border-color:#30363d}
+
+  /* ── 问题区 ── */
+  section{padding:96px 0}
+  .sec-h{
+    font-size:clamp(26px,3.6vw,34px);font-weight:800;letter-spacing:-.025em;
+    margin-bottom:12px;
+  }
+  .sec-p{color:var(--muted);font-size:16px;margin-bottom:40px;max-width:600px}
+
+  .cmp{display:flex;flex-direction:column;gap:14px;max-width:760px;margin:0 auto}
+  .row{
+    display:flex;align-items:flex-start;gap:18px;padding:22px 24px;
+    border-radius:13px;background:rgba(255,255,255,.024);
+    border:1px solid rgba(255,255,255,.06);
+  }
+  .row.bad{border-color:rgba(248,81,73,.2);background:rgba(248,81,73,.04)}
+  .row.good{
+    border-color:rgba(63,185,80,.38);background:rgba(63,185,80,.07);
+    box-shadow:0 0 0 1px rgba(63,185,80,.07),0 14px 44px rgba(63,185,80,.1);
+  }
+  .ic{
+    flex:0 0 30px;width:30px;height:30px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    font-size:16px;font-weight:800;margin-top:2px;
+  }
+  .bad .ic{background:rgba(248,81,73,.16);color:var(--red)}
+  .good .ic{background:rgba(63,185,80,.2);color:var(--green)}
+  .rk{font-size:16.5px;font-weight:700;font-family:"SF Mono",Menlo,monospace;margin-bottom:5px}
+  .good .rk{color:#56d364}
+  .rd{font-size:14.5px;color:var(--muted);line-height:1.6}
+  .good .rd{color:#a5b3c0}
+
+  /* ── 特性 ── */
+  .feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+  .feat{
+    padding:26px 24px;border-radius:13px;
+    background:rgba(255,255,255,.022);border:1px solid rgba(255,255,255,.06);
+  }
+  .feat h3{font-size:16px;font-weight:700;margin-bottom:9px;color:var(--fg)}
+  .feat p{font-size:14.5px;color:var(--muted);line-height:1.65}
+  .feat .num{
+    font-family:"SF Mono",Menlo,monospace;font-size:12px;font-weight:700;
+    color:var(--green);letter-spacing:.08em;margin-bottom:14px;display:block;
+  }
+
+  /* ── 终端 ── */
+  .term{
+    max-width:660px;margin:0 auto;background:var(--panel);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden;
+    box-shadow:0 26px 64px rgba(0,0,0,.6);
+  }
+  .term-b{
+    padding:24px 24px 26px;font-family:"SF Mono",Menlo,monospace;
+    font-size:14.5px;line-height:2.05;white-space:pre;overflow-x:auto;
+  }
+  .k{color:var(--blue)}
+  .hi{color:var(--green);font-weight:700}
+
+  /* ── 限制 ── */
+  .warn{
+    max-width:760px;margin:0 auto;padding:26px 28px;border-radius:13px;
+    background:rgba(187,128,9,.07);border:1px solid rgba(187,128,9,.28);
+  }
+  .warn h3{font-size:16px;font-weight:700;margin-bottom:14px;color:#e3b341}
+  .warn ul{list-style:none;display:flex;flex-direction:column;gap:11px}
+  .warn li{font-size:14.5px;color:#a5b3c0;line-height:1.65;padding-left:18px;position:relative}
+  .warn li::before{content:"·";position:absolute;left:4px;color:#e3b341;font-weight:800}
+
+  /* ── 页脚 ── */
+  footer{
+    border-top:1px solid rgba(255,255,255,.07);padding:38px 0 54px;
+    display:flex;justify-content:space-between;align-items:center;
+    gap:20px;flex-wrap:wrap;font-size:14px;color:var(--dim);
+  }
+  footer a{color:var(--muted)}
+  footer a:hover{color:var(--fg)}
+  .fright{display:flex;gap:22px}
+</style>
+<!-- Cloudflare Web Analytics -->
+<script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "a23dad23f09e4681bb892ad52993f73a"}'></script>
+<!-- End Cloudflare Web Analytics -->
+</head>
+<body>
+<div class="glow g1"></div>
+<div class="glow g2"></div>
+<div class="grid-bg"></div>
+
+<div class="wrap">
+  <header>
+    <div class="logo"><i></i>lidkeep</div>
+    <nav class="nav">
+      <a href="#why">为什么</a>
+      <a href="#use">验证</a>
+      <a href="#limits">限制</a>
+      <a href="https://github.com/Zainking/lidkeep">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div class="pill">macOS · Apple Silicon · MIT · v{{VERSION}}</div>
+    <h1>lidkeep</h1>
+    <div class="tag">合盖，<em>还在跑</em>。</div>
+    <p class="lede">
+      让 <b>Claude Code / Codex / Cursor Agent</b> 在你合上盖子去吃饭之后，
+      继续把活干完。插电生效，拔电即恢复。
+    </p>
+
+    <div class="install">
+      <div class="install-bar">
+        <span class="d d1"></span><span class="d d2"></span><span class="d d3"></span>
+        <span style="margin-left:8px">terminal</span>
+        <button class="copy" id="cp">复制</button>
+      </div>
+      <div class="install-body"><span class="p">$</span> git clone {{REPO_URL}}.git
+<span class="p">$</span> cd lidkeep &amp;&amp; <span class="dim">sudo</span> ./install.sh</div>
+    </div>
+
+    <div class="cta">
+      <a class="btn btn-p" href="https://github.com/Zainking/lidkeep">
+        GitHub 仓库 →
+      </a>
+      <a class="btn btn-s" href="https://github.com/Zainking/lidkeep#readme">
+        阅读文档
+      </a>
+    </div>
+  </div>
+
+  <section id="why">
+    <div class="sec-h">为什么需要它</div>
+    <p class="sec-p">合盖是 macOS 的强制休眠路径。你跑了 40 分钟的任务，回来发现断在第 3 分钟 —— 这不是错觉，是系统行为。</p>
+
+    <div class="cmp">
+      <div class="row bad">
+        <div class="ic">✕</div>
+        <div>
+          <div class="rk">caffeinate -s</div>
+          <div class="rd">只能阻止「空闲休眠」。合盖是另一条强制路径，软件层的电源断言覆盖不了它，而且 <code>-s</code> 仅在交流电下有效。</div>
+        </div>
+      </div>
+      <div class="row bad">
+        <div class="ic">✕</div>
+        <div>
+          <div class="rk">sudo pmset -a disablesleep 1</div>
+          <div class="rd">确实有效，但它是全局开关：不分电源类型、跨重启持久，还会一并关掉低电量强制休眠保护。忘了关，它就一直开着。</div>
+        </div>
+      </div>
+      <div class="row good">
+        <div class="ic">✓</div>
+        <div>
+          <div class="rk">lidkeep</div>
+          <div class="rd">保留唯一真正有效的机制，但把它收窄成「仅插电时生效」。拔电 {{INTERVAL}} 秒内自动恢复，并保留 20% 电量地板。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h">它做了什么</div>
+    <p class="sec-p">一个 LaunchDaemon 每 {{INTERVAL}} 秒对齐一次电源状态，只在必要时才写开关。</p>
+
+    <div class="feats">
+      <div class="feat">
+        <span class="num">01</span>
+        <h3>仅插电生效</h3>
+        <p>AC 供电且电量高于阈值时才启用。拔掉电源立即恢复系统正常休眠，不留悬空开关。</p>
+      </div>
+      <div class="feat">
+        <span class="num">02</span>
+        <h3>开机自动运行</h3>
+        <p>RunAtLoad + KeepAlive，登录之前就已启动。进程意外退出后 10 秒内自动重启。</p>
+      </div>
+      <div class="feat">
+        <span class="num">03</span>
+        <h3>电量地板保护</h3>
+        <p>低于 {{BATT_FLOOR}}%（可调）即撤销，保留 macOS 的低电量强制休眠保护，不会把电量耗干。</p>
+      </div>
+      <div class="feat">
+        <span class="num">04</span>
+        <h3>零依赖</h3>
+        <p>纯 bash + 系统自带 pmset / launchctl。无需 brew、Node 或任何运行时。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="use">
+    <div class="sec-h">验证它真的生效了</div>
+    <p class="sec-p">安装成功不等于生效。内置的 verify 脚本会去系统日志里找 Clamshell Sleep 作为证据。</p>
+
+    <div class="term">
+      <div class="install-bar">
+        <span class="d d1"></span><span class="d d2"></span><span class="d d3"></span>
+        <span style="margin-left:8px">lidkeep — zsh</span>
+      </div>
+      <div class="term-b"><span class="p">$</span> lidkeep status
+<span class="k">Power:</span>         AC
+<span class="k">Battery:</span>       100%
+<span class="k">SleepDisabled:</span> <span class="hi">1</span>  <span class="dim">(lid closed = keeps running)</span>
+<span class="k">Daemon:</span>        <span class="hi">running</span>
+
+<span class="p">$</span> ./verify.sh 30
+<span class="dim">Scanning sleep events since ... (last 30 min)...</span>
+No sleep events in this window.
+<span class="hi">RESULT: lid-closed stay-awake appears to be WORKING.</span></div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="sec-h">重要限制</div>
+    <p class="sec-p">请先读完这一节再决定是否长期使用。</p>
+
+    <div class="warn">
+      <h3>⚠︎ 三点务必注意</h3>
+      <ul>
+        <li><b>散热。</b>MacBook Air 无风扇，靠机身与键盘面被动散热。合盖会封住主要散热面，长任务请敞开放在桌面上，不要塞进包里。</li>
+        <li><b>不要和手动开关混用。</b>守护运行期间不要自己执行 <code>pmset -a disablesleep 1</code>，它会在 {{INTERVAL}} 秒内被改回去。</li>
+        <li><b>外接显示器场景不需要它。</b>显示器 + 电源 + 外接键鼠是官方支持的 clamshell mode，合盖自动保持唤醒，什么都不用装。</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <span>MIT License · 免费开源 · 无遥测</span>
+    <div class="fright">
+      <a href="https://github.com/Zainking/lidkeep">GitHub</a>
+      <a href="https://github.com/Zainking/lidkeep/blob/main/README.zh-CN.md">中文文档</a>
+      <a href="https://github.com/Zainking/lidkeep/issues">反馈</a>
+    </div>
+  </footer>
+</div>
+
+<script>
+document.getElementById('cp').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  const cmd = 'git clone {{REPO_URL}}.git && cd lidkeep && sudo ./install.sh';
+  try {
+    await navigator.clipboard.writeText(cmd);
+    btn.textContent = '已复制'; btn.classList.add('ok');
+    setTimeout(() => { btn.textContent = '复制'; btn.classList.remove('ok'); }, 1800);
+  } catch {
+    btn.textContent = '复制失败';
+    setTimeout(() => { btn.textContent = '复制'; }, 1800);
+  }
+});
+</script>
+</body>
+</html>
