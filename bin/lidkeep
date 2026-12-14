@@ -1,0 +1,180 @@
+#!/bin/bash
+#
+# lidkeep — keep a MacBook awake with the lid closed, on AC power only.
+#
+# Why this exists:
+#   `caffeinate` cannot block lid-close sleep. The only mechanism that can is
+#   `pmset disablesleep`, which is a global flag: it ignores power source,
+#   persists across reboots, and also disables low-battery forced sleep.
+#   This daemon keeps that flag scoped to "plugged in and not starving".
+#
+# Commands:
+#   on        Reconcile once and report (daemon is managed by launchd)
+#   off       Force disablesleep back to 0
+#   status    Show current power state and flag value
+#   watch     Long-running reconcile loop (invoked by launchd)
+#
+# Log: /var/log/lidkeep.log
+
+set -u
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+VERSION="1.0.0"
+LOG=/var/log/lidkeep.log
+
+# Undo the flag below this battery percentage even while plugged in,
+# so macOS keeps its low-battery forced-sleep protection.
+BATT_FLOOR=20
+
+# How often the watch loop reconciles, in seconds.
+INTERVAL=20
+
+log() {
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null
+}
+
+# "AC" or "BATTERY"
+power_source() {
+    if pmset -g ps 2>/dev/null | grep -q "AC Power"; then
+        echo AC
+    else
+        echo BATTERY
+    fi
+}
+
+# Battery percentage, or 100 on machines without a battery.
+battery_pct() {
+    local pct
+    pct="$(pmset -g ps 2>/dev/null \
+        | sed -n 's/.*[[:space:]]\([0-9]\{1,3\}\)%;.*/\1/p' \
+        | head -1)"
+    if [ -z "$pct" ]; then
+        echo 100
+    else
+        echo "$pct"
+    fi
+}
+
+# Current disablesleep value. Absent from `pmset -g` output means 0.
+sleep_disabled() {
+    if pmset -g 2>/dev/null | grep -q "SleepDisabled.*1"; then
+        echo 1
+    else
+        echo 0
+    fi
+}
+
+# Apply disablesleep only when it actually differs, to avoid needless writes.
+set_disablesleep() {
+    local want="$1" now
+    now="$(sleep_disabled)"
+    [ "$now" = "$want" ] && return 0
+
+    if /usr/bin/pmset -a disablesleep "$want" 2>>"$LOG"; then
+        log "disablesleep $now -> $want"
+        return 0
+    fi
+    log "ERROR: failed to set disablesleep=$want"
+    return 1
+}
+
+# Decide the correct flag value from power state, then enforce it.
+reconcile() {
+    local src pct want
+    src="$(power_source)"
+    pct="$(battery_pct)"
+
+    want=0
+    if [ "$src" = "AC" ] && [ "$pct" -gt "$BATT_FLOOR" ]; then
+        want=1
+    fi
+
+    if [ "$(sleep_disabled)" != "$want" ]; then
+        log "reconcile: source=$src battery=${pct}% -> disablesleep=$want"
+    fi
+    set_disablesleep "$want"
+}
+
+cmd_status() {
+    local src pct sd state daemon
+    src="$(power_source)"
+    pct="$(battery_pct)"
+    sd="$(sleep_disabled)"
+
+    if [ "$sd" = "1" ]; then
+        state="lid closed = keeps running"
+    else
+        state="normal sleep"
+    fi
+
+    if pgrep -f 'lidkeep watch' >/dev/null 2>&1; then
+        daemon="running"
+    else
+        daemon="not running"
+    fi
+
+    printf 'Power:         %s\n' "$src"
+    printf 'Battery:       %s%%\n' "$pct"
+    printf 'SleepDisabled: %s  (%s)\n' "$sd" "$state"
+    printf 'Daemon:        %s\n' "$daemon"
+}
+
+cmd_watch() {
+    log "watch started (pid $$)"
+    # On shutdown or unload, never leave the flag dangling.
+    trap 'log "watch stopping, restoring disablesleep=0"; /usr/bin/pmset -a disablesleep 0 2>/dev/null; exit 0' TERM INT HUP
+    while :; do
+        reconcile
+        sleep "$INTERVAL"
+    done
+}
+
+usage() {
+    cat <<'EOF'
+lidkeep — keep a MacBook awake with the lid closed, on AC power only.
+
+Usage:
+  lidkeep status    Show power source, battery level and current flag value
+  lidkeep on        Reconcile once (daemon is managed by launchd)
+  lidkeep off       Force disablesleep back to 0
+  lidkeep version   Print version
+
+The daemon itself is managed by launchd:
+  sudo launchctl kickstart -k system/local.lidkeep   # restart
+  sudo ./uninstall.sh                                # remove completely
+
+Log: /var/log/lidkeep.log
+EOF
+}
+
+case "${1:-}" in
+    status)
+        cmd_status
+        ;;
+    on)
+        log "==== enable requested ===="
+        if [ "$(power_source)" = "BATTERY" ]; then
+            echo "On battery now — lid-close stay-awake activates once plugged in."
+        fi
+        reconcile
+        cmd_status
+        ;;
+    off)
+        log "==== disable requested ===="
+        set_disablesleep 0
+        cmd_status
+        ;;
+    watch)
+        cmd_watch
+        ;;
+    version | --version | -v)
+        echo "lidkeep $VERSION"
+        ;;
+    help | --help | -h)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 64
+        ;;
+esac
