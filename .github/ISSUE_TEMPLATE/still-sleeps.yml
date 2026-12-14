@@ -1,0 +1,72 @@
+name: It still sleeps with the lid closed
+description: Report a case where lid-closed stay-awake did not work
+title: "[bug] still sleeps with lid closed"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Most "it still sleeps" cases come from one of three causes,
+        so please fill in the fields below — they answer those three questions directly.
+
+  - type: dropdown
+    id: power
+    attributes:
+      label: Power source while the lid was closed
+      description: lidkeep only holds the flag on AC power. On battery it restores normal sleep by design.
+      options:
+        - AC power (plugged in)
+        - Battery
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `lidkeep status`
+      description: Run this while the lid is open and plugged in.
+      render: shell
+      placeholder: |
+        Power:         AC
+        Battery:       100%
+        SleepDisabled: 1  (lid closed = keeps running)
+        Daemon:        running
+    validations:
+      required: true
+
+  - type: textarea
+    id: verify
+    attributes:
+      label: Output of `./verify.sh 30`
+      description: This greps the system log for `Clamshell Sleep`. Paste the full output.
+      render: shell
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Output of `sw_vers -productVersion`
+      placeholder: "14.5"
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Mac model
+      description: Output of `sysctl -n hw.model`
+      placeholder: "MacBookAir10,1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant lines from /var/log/lidkeep.log
+      description: Look for `reconcile:` lines around the time the lid was closed.
+      render: shell
+    validations:
+      required: false
