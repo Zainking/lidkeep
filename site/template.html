@@ -195,7 +195,12 @@
   }
   footer a{color:var(--muted)}
   footer a:hover{color:var(--fg)}
-  .fright{display:flex;gap:22px}
+  .fright{display:flex;gap:22px;align-items:center}
+  /* 访问量：默认隐藏，拿到数据后才显示，避免闪现空态 */
+  .views{display:none;align-items:center;gap:7px;font-size:13.5px;color:var(--dim)}
+  .views.on{display:inline-flex}
+  .views .eye{width:6px;height:6px;border-radius:50%;background:var(--green);opacity:.75}
+  .views b{color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums}
 </style>
 <!-- Cloudflare Web Analytics -->
 <script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "a23dad23f09e4681bb892ad52993f73a"}'></script>
@@ -341,6 +346,9 @@ No sleep events in this window.
 
   <footer>
     <span>MIT License · 免费开源 · 无遥测</span>
+    <span class="views" id="views">
+      <span class="eye"></span><b id="views-num">—</b> 次浏览
+    </span>
     <div class="fright">
       <a href="https://github.com/Zainking/lidkeep">GitHub</a>
       <a href="https://github.com/Zainking/lidkeep/blob/main/README.zh-CN.md">中文文档</a>
@@ -350,6 +358,20 @@ No sleep events in this window.
 </div>
 
 <script>
+// 访问量：异步拉取，失败就保持隐藏，不影响页面其余部分
+(async () => {
+  try {
+    const res = await fetch('/api/stats', { cache: 'no-store' });
+    if (!res.ok) return;
+    const { total } = await res.json();
+    if (typeof total !== 'number') return;
+    document.getElementById('views-num').textContent = total.toLocaleString('zh-CN');
+    document.getElementById('views').classList.add('on');
+  } catch {
+    /* 静默失败：统计不可用时不打扰访客 */
+  }
+})();
+
 document.getElementById('cp').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
   const cmd = 'git clone {{REPO_URL}}.git && cd lidkeep && sudo ./install.sh';
