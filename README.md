@@ -1,46 +1,48 @@
 # lidkeep
 
-**合盖不休眠，但只在插电时。** 让 Claude Code、Codex、Cursor Agent、CI 构建、模型训练在你合上 MacBook 盖子后继续跑，拔掉电源立刻恢复正常休眠。
+**Keep your MacBook awake with the lid closed — but only on AC power.** Let Claude Code, Codex, Cursor Agent, long builds, and model training keep running after you shut the lid. Unplug, and normal sleep returns instantly.
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black)](https://www.apple.com/macos/)
 [![Chip](https://img.shields.io/badge/Apple%20Silicon-arm64-blue)](https://support.apple.com/en-us/HT211814)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)]()
 
+**Languages:** English · **[简体中文 →](README.zh-CN.md)**
+
 ---
 
-## 为什么需要它
+## The problem
 
-你在跑一个 AI Agent，它要写 40 分钟代码。你合上盖子去吃饭，回来发现任务死了 —— 因为合盖会强制休眠，Agent 进程被挂起。
+You start an AI coding agent. It needs 40 minutes. You close the lid and go eat. You come back and the task is dead — closing the lid forces the machine to sleep, and the agent process gets suspended.
 
-网上的答案分成两派，**两派都是错的**：
+The internet gives you two answers. **Both are wrong.**
 
-| 常见建议 | 问题 |
+| Common advice | What's wrong |
 |---|---|
-| `caffeinate -s` / `caffeinate -i` | **合盖时完全无效**。caffeinate 只能阻止「空闲休眠」，合盖是另一条强制路径，软件断言覆盖不了。 |
-| `sudo pmset -a disablesleep 1` | **确实有效，但很危险**。它是全局开关、跨重启持久、不分电源类型，还会一并关掉低电量强制休眠保护。你忘了关，它就一直开着。 |
+| `caffeinate -s` / `caffeinate -i` | **Does nothing when the lid is closed.** caffeinate only blocks *idle* sleep. Lid-close is a separate forced path that power assertions cannot override. |
+| `sudo pmset -a disablesleep 1` | **Works, but dangerous.** A global flag, persists across reboots, ignores power source, and silently disables the low-battery forced-sleep protection. Forget to undo it and it stays on forever. |
 
-`lidkeep` 用第三种做法：**保留 `disablesleep` 的唯一有效机制，但把它收窄成「仅插电时生效」，并且永不遗留。**
+`lidkeep` takes a third path: **keep the only mechanism that actually works, but scope it to AC power — and never leave it dangling.**
 
 ---
 
-## 它做了什么
+## What it does
 
-一个 LaunchDaemon 守护进程，每 20 秒对齐一次电源状态：
+A LaunchDaemon reconciles power state every 20 seconds:
 
-| 场景 | SleepDisabled | 结果 |
+| Situation | SleepDisabled | Result |
 |---|---|---|
-| 插电，电量 > 20% | `1` | 合盖继续跑 ✅ |
-| 拔掉电源 | `0` | 立即恢复正常休眠 ✅ |
-| 电量 ≤ 20%（阈值可调） | `0` | 保留断电保护，不会电量耗尽直接黑屏 ✅ |
-| 重启 / 开机 | 按当时电源状态自动判定 | 不需要任何手动操作 ✅ |
-| 卸载 | 强制归零 | 不会留下悬空开关 ✅ |
+| On AC, battery > 20% | `1` | Lid closed, keeps running ✅ |
+| Unplugged | `0` | Normal sleep restored instantly ✅ |
+| Battery ≤ 20% (configurable) | `0` | Low-battery protection preserved ✅ |
+| Reboot | Auto-detected | No manual step needed ✅ |
+| Uninstall | Forced to `0` | No dangling flag ✅ |
 
-核心是这句话：**`disablesleep` 是 macOS 上唯一能让合盖不休眠的开关，而 `lidkeep` 负责在你不该用它的时候把它关掉。**
+The one-liner: **`disablesleep` is the only switch on macOS that survives a closed lid, and `lidkeep` is the thing that turns it back off when you shouldn't have it on.**
 
 ---
 
-## 安装
+## Install
 
 ```bash
 git clone https://github.com/Zainking/lidkeep.git
@@ -48,9 +50,28 @@ cd lidkeep
 sudo ./install.sh
 ```
 
-安装完立即生效，开机自启。
+Takes effect immediately.
 
-## 查看状态
+### Does it start at boot?
+
+**Yes, automatically — no extra step.** The plist ships with `RunAtLoad` + `KeepAlive`, so `launchd` starts the daemon at every boot before you log in, and restarts it within 10 seconds if it ever dies.
+
+Check that it's registered:
+
+```bash
+sudo launchctl print system/local.lidkeep | grep -E "state|program"
+```
+
+You should see `state = running` and `program = /usr/local/bin/lidkeep`. If the daemon is disabled or was unloaded, re-register it:
+
+```bash
+sudo launchctl enable system/local.lidkeep
+sudo launchctl bootstrap system /Library/LaunchDaemons/local.lidkeep.plist
+```
+
+Because it's a **LaunchDaemon** (not a LaunchAgent), it runs as root at system level and does not require you to be logged in.
+
+## Status
 
 ```bash
 lidkeep status
@@ -63,26 +84,26 @@ SleepDisabled: 1  (lid closed = keeps running)
 Daemon:        running
 ```
 
-## 卸载
+## Uninstall
 
 ```bash
 sudo ./uninstall.sh
 ```
 
-会先停守护进程，再**强制**把 `disablesleep` 归零，最后删文件。即使守护已经挂了，这个开关也不会留下。
+Stops the daemon, **forces** `disablesleep` back to `0`, then removes files. The flag will not be left behind even if the daemon already died.
 
 ---
 
-## 验证它真的生效了
+## Verify it actually works
 
-直接跑内置的验证脚本，它会去系统日志里找 `Clamshell Sleep` 记录：
+Run the bundled verifier — it greps the system log for `Clamshell Sleep`:
 
 ```bash
-./verify.sh        # 查开机以来全部
-./verify.sh 30     # 只查最近 30 分钟
+./verify.sh        # since last boot
+./verify.sh 30     # last 30 minutes only
 ```
 
-典型输出（**未启用 lidkeep 时的真实日志**）：
+Typical output (**real log, with lidkeep NOT installed**):
 
 ```
 Sleep / wake events in window:
@@ -93,9 +114,9 @@ Sleep / wake events in window:
 RESULT: FOUND 'Clamshell Sleep' — the lid still went to sleep.
 ```
 
-看到 `due to 'Clamshell Sleep'` 就说明合盖确实睡了。启用 lidkeep 后再跑一次，这一行应该消失。
+Seeing `due to 'Clamshell Sleep'` means the lid really did sleep. Run it again after enabling lidkeep — that line should be gone.
 
-也可以手工查：
+Or check manually:
 
 ```bash
 pmset -g log | grep -E "Clamshell Sleep|Wake from" | tail -20
@@ -103,60 +124,60 @@ pmset -g log | grep -E "Clamshell Sleep|Wake from" | tail -20
 
 ---
 
-## 重要限制（请务必读）
+## Important limitations
 
-**1. 散热。** MacBook Air 没有风扇，靠机身和键盘面被动散热。合盖会封住主要散热面。合盖跑长任务时**请敞开放在桌面上**，不要塞进包里，否则会迅速降频，长期对电池也不好。
+**1. Heat.** MacBook Air has no fan and dumps heat through the chassis and keyboard deck. A closed lid blocks most of that surface. Keep the machine **open on a desk** while running long closed-lid jobs — do not put it in a bag. Sustained thermal throttling and battery wear are real.
 
-**2. 不要和手动开关混用。** 守护运行期间不要自己执行 `sudo pmset -a disablesleep 1` —— 守护会在 20 秒内按电源状态改回去，你会以为是 bug。
+**2. Don't mix with manual toggles.** While the daemon runs, do not execute `sudo pmset -a disablesleep 1` yourself. The daemon will revert it within 20 seconds based on power state, and you'll think it's a bug.
 
-**3. 它不分电源类型是 `pmset` 的固有限制。** `disablesleep` 是单一全局标志，`pmset -c disablesleep 1`（仅充电时生效）是**流传很广的错误做法**，实际不生效。这正是需要守护进程轮询的原因。
+**3. Power-source scoping is a `pmset` limitation, not a design choice.** `disablesleep` is a single global flag; `pmset -c disablesleep 1` (AC-only) is a **widely repeated myth** that does not work. That's exactly why a polling daemon is required.
 
-**4. 需要外接显示器的场景不需要它。** 如果你本来就接着显示器 + 电源 + 外接键鼠，那是官方支持的 clamshell mode，合盖自动保持唤醒，什么都不用装。
+**4. If you have an external display, you don't need this.** Display + power + external keyboard/mouse is Apple's supported clamshell mode — the Mac stays awake with the lid closed and you install nothing.
 
-**5. 系统更新后可能失效。** macOS 大版本升级后 `pmset` 行为若有变化，重跑一次 `sudo ./install.sh`。
-
----
-
-## 什么时候你其实不需要它
-
-- **只跑一小时以内、人还在桌边** → `caffeinate -i -w <pid>` 就够了，零风险，别动系统设置。
-- **有外接显示器** → 官方 clamshell mode，什么都不用装。
-- **只是不想屏幕黑掉** → `caffeinate -d`。
-
-`lidkeep` 是为「真的要走开，且任务必须跑完」这个场景做的。
+**5. Major OS upgrades may reset behavior.** Re-run `sudo ./install.sh` after a macOS major version bump.
 
 ---
 
-## 工作原理
+## When you don't need it
+
+- **Under an hour, you're nearby** → `caffeinate -i -w <pid>` is enough. Zero risk, don't touch system settings.
+- **External display attached** → official clamshell mode.
+- **You just don't want the screen to dim** → `caffeinate -d`.
+
+`lidkeep` is for the case where you genuinely walk away and the job must finish.
+
+---
+
+## How it works
 
 ```
 launchd (local.lidkeep.plist, RunAtLoad + KeepAlive)
    └── /usr/local/bin/lidkeep watch
-          └── 每 20 秒:
+          └── every 20s:
                 pmset -g ps        → AC / BATTERY
-                pmset -g ps        → 电量百分比
-                pmset -g           → SleepDisabled 当前值
-                pmset -a disablesleep {0|1}   ← 仅在需要变更时调用
+                pmset -g ps        → battery percentage
+                pmset -g           → current SleepDisabled
+                pmset -a disablesleep {0|1}   ← only when a change is needed
 ```
 
-日志：`/var/log/lidkeep.log`，每次开关切换都有记录。怀疑没生效时先看这里有没有 `reconcile:` 行。
+Log: `/var/log/lidkeep.log`. Every toggle is recorded. If you suspect it isn't working, look for `reconcile:` lines first.
 
-调整电量阈值：编辑 `/usr/local/bin/lidkeep` 里的 `BATT_FLOOR`（默认 20），然后 `sudo launchctl kickstart -k system/local.lidkeep`。
-
----
-
-## 兼容性
-
-- macOS 14 (Sonoma) 及以上
-- Apple Silicon (M1/M2/M3/M4) 与 Intel Mac 笔记本
-- 无第三方依赖，纯 bash + 系统自带 `pmset` / `launchctl`
-- 需要管理员权限（`sudo`）安装，因为要写入 `/Library/LaunchDaemons`
+Change the battery threshold: edit `BATT_FLOOR` in `/usr/local/bin/lidkeep` (default 20), then `sudo launchctl kickstart -k system/local.lidkeep`.
 
 ---
 
-## 相关搜索
+## Compatibility
 
-合盖不休眠 · 合盖继续运行 · MacBook 合盖不睡眠 · caffeinate 合盖无效 · pmset disablesleep · SleepDisabled · Claude Code 合盖运行 · Codex 后台运行 · AI Agent 保持唤醒 · macOS keep awake lid closed · prevent sleep clamshell · LaunchDaemon sleep
+- macOS 14 (Sonoma) or later
+- Apple Silicon (M1–M4) and Intel Mac laptops
+- No third-party dependencies — pure bash plus the built-in `pmset` / `launchctl`
+- Requires admin rights (`sudo`) to install, since it writes to `/Library/LaunchDaemons`
+
+---
+
+## Keywords
+
+keep macbook awake lid closed · prevent sleep clamshell mode · caffeinate not working lid closed · pmset disablesleep · SleepDisabled · run claude code with lid closed · codex background agent mac · AI agent keep mac awake · macbook headless closed lid · LaunchDaemon sleep assertion
 
 ---
 
