@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black)](https://www.apple.com/macos/)
 [![Chip](https://img.shields.io/badge/Apple%20Silicon-arm64-blue)](https://support.apple.com/en-us/HT211814)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)]()
+[![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)](#compatibility)
 
 **Languages:** English · **[简体中文 →](README.zh-CN.md)**
 
